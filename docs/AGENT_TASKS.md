@@ -29,7 +29,7 @@
 - Docs: RECOVERY (serial 921600), never-write list, license.
 
 ## Open questions
-- boot_b / rootfs_b partition ids; give the exact back hard (super-boot wifi) a brick)
-**12%,** then c/k/g.
-
-(Add detail as discovered.)
+- boot_b / rootfs_b partition ids and sizes.
+- Whether a running slot can dd the inactive slot (RO-lock semantics).
+- Wi-Fi vs Ethernet transport for the recovery initramfs.
+- Optional offline-verifiable license gating.
