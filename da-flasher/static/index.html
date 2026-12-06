@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AW1000 Ultra — DA Web Flasher</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui,sans-serif; background:#0b0e14; color:#dbe2ef; }
+  .wrap { max-width:920px; margin:0 auto; padding:24px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { color:#8b98ad; margin:0 0 20px; font-size:13px; }
+  .warn { background:#3a1d1d; border:1px solid #7f2c2c; padding:12px 14px; border-radius:8px; margin:0 0 18px; }
+  .warn b { color:#ff8f8f; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .card { background:#121826; border:1px solid #1f2a3d; border-radius:10px; padding:16px; }
+  .card h2 { font-size:15px; margin:0 0 12px; color:#9fc3ff; }
+  button { background:#1f6feb; color:#fff; border:0; padding:8px 12px; border-radius:6px; cursor:pointer; font-size:13px; }
+  button.ghost { background:#22304a; }
+  button.danger { background:#8b2f2f; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  pre { background:#0a0d14; border:1px solid #1f2a3d; padding:10px; border-radius:6px; overflow:auto; max-height:260px; font-size:12px; white-space:pre-wrap; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:99px; font-size:12px; background:#22304a; }
+  .ok { background:#163d2a; color:#7ee2a8; }
+  .bad { background:#3d1f1f; color:#ff9f9f; }
+  label { font-size:12px; color:#8b98ad; }
+  input[type=text] { background:#0a0d14; border:1px solid #1f2a3d; color:#dbe2ef; padding:6px 8px; border-radius:6px; width:100%; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  td,th { padding:4px 6px; border-bottom:1px solid #1f2a3d; text-align:left; }
+  code { color:#9fc3ff; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>AW1000 Ultra — DA Web Flasher</h1>
+  <p class="sub">MediaTek MT6890 / T750 · preloader/BROM over USB (0e8d:2000) · works at power-on, before any OS</p>
+
+  <div class="warn">
+    <b>Read this.</b> Never write <code>nvdata</code>, <code>proinfo</code>, <code>nvram</code>,
+    <code>para</code>, <code>fibo_para</code>, <code>board_data</code>, <code>rootfs_sig</code>.
+    The DA cannot write <code>boot_a</code>. Always keep one good A/B slot untouched.
+    Every write here is audit-logged and read-back verified.
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Device</h2>
+      <div class="row">
+        <button id="b-detect">Detect device</button>
+        <span id="detect-state" class="pill">unknown</span>
+      </div>
+      <p class="sub">Plug USB, power the board into preloader/BROM window, then detect.</p>
+      <h2 style="margin-top:16px">Partition table</h2>
+      <div class="row"><button id="b-gpt" class="ghost">printgpt</button></div>
+      <pre id="gpt-out">—</pre>
+    </div>
+
+    <div class="card">
+      <h2>A/B Slots (misc @ 0x800)</h2>
+      <div class="row">
+        <button id="b-slots" class="ghost">Read slots</button>
+        <span>active = <b id="active">?</b></span>
+      </div>
+      <table id="slot-tbl">
+        <tr><th></th><th>prio</th><th>tries</th><th>success</th></tr>
+        <tr><td>A</td><td id="a-prio">-</td><td id="a-tries">-</td><td id="a-succ">-</td></tr>
+        <tr><td>B</td><td id="b-prio">-</td><td id="b-tries">-</td><td id="b-succ">-</td></tr>
+      </table>
+      <div class="row" style="margin-top:12px">
+        <label>Slot</label>
+        <select id="slot-sel">
+          <option value="a">A</option>
+          <option value="b">B</option>
+        </select>
+        <button id="b-trial" class="ghost">Set trial (success=0)</button>
+        <button id="b-commit" class="ghost">Commit (success=1)</button>
+      </div>
+      <p class="sub">Trial = one boot attempt, auto-fallback on failure. Commit = no fallback.</p>
+      <pre id="slot-raw">raw: —</pre>
+    </div>
+
+    <div class="card">
+      <h2>Backup</h2>
+      <p class="sub">Dumps every partition in the configured list to a dated folder + manifest + sha256.</p>
+      <div class="row"><button id="b-backup">Start full backup</button></div>
+      <pre id="backup-out">—</pre>
+    </div>
+
+    <div class="card">
+      <h2>Restore (allow-listed only)</h2>
+      <div class="row">
+        <label>Partition</label>
+        <input type="text" id="r-part" placeholder="boot_b / rootfs_a / rootfs_b / misc">
+      </div>
+      <div class="row">
+        <label>Image path (host)</label>
+        <input type="text" id="r-src" placeholder="/path/to/part.img">
+      </div>
+      <div class="row">
+        <input type="checkbox" id="r-confirm">
+        <label for="r-confirm">I confirm this write (verified + logged)</label>
+      </div>
+      <div class="row"><button id="b-restore" class="danger">Restore partition</button></div>
+      <pre id="restore-out">—</pre>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h2>Audit log</h2>
+    <div class="row"><button id="b-audit" class="ghost">Refresh</button></div>
+    <pre id="audit-out">—</pre>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+async function j(url, opts) {
+  const r = await fetch(url, opts);
+  const t = await r.text();
+  let d; try { d = JSON.parse(t); } catch { d = {raw: t}; }
+  if (!r.ok) throw new Error(d.detail || t);
+  return d;
+}
+function show(id, obj) { $(id).textContent = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2); }
+
+$('b-detect').onclick = async () => {
+  try { const d = await j('/api/detect');
+    $('detect-state').textContent = d.present ? 'present' : 'not found';
+    $('detect-state').className = 'pill ' + (d.present ? 'ok' : 'bad');
+  } catch(e){ $('detect-state').textContent='error'; $('detect-state').className='pill bad'; show('gpt-out', e.message); }
+};
+$('b-gpt').onclick = async () => { try { const d = await j('/api/gpt'); show('gpt-out', d.output); } catch(e){ show('gpt-out','ERR '+e.message);} };
+$('b-slots').onclick = async () => { try { const d = await j('/api/slots'); fillSlots(d);} catch(e){ show('slot-raw','ERR '+e.message);} };
+function fillSlots(d){
+  $('active').textContent = d.active;
+  $('a-prio').textContent=d.slot_a.priority; $('a-tries').textContent=d.slot_a.tries; $('a-succ').textContent=d.slot_a.success;
+  $('b-prio').textContent=d.slot_b.priority; $('b-tries').textContent=d.slot_b.tries; $('b-succ').textContent=d.slot_b.success;
+  $('slot-raw').textContent = 'raw: '+d.raw_hex;
+}
+async function slotOp(commit){
+  const slot = $('slot-sel').value;
+  if (!confirm('Set slot '+slot+' to '+(commit?'COMMIT (success=1, no fallback)':'TRIAL (success=0, one attempt)')+'?')) return;
+  try { const d = await j('/api/slot',{method:'POST',headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({slot, commit, confirmed:true})}); fillSlots(d); }
+  catch(e){ show('slot-raw','ERR '+e.message); }
+}
+$('b-trial').onclick = ()=>slotOp(false);
+$('b-commit').onclick = ()=>slotOp(true);
+$('b-backup').onclick = async () => { try { show('backup-out','running…'); const d = await j('/api/backup',{method:'POST'}); show('backup-out','done → '+d.dest);} catch(e){ show('backup-out','ERR '+e.message);} };
+$('b-restore').onclick = async () => {
+  const part=$('r-part').value.trim(), src=$('r-src').value.trim();
+  if(!$('r-confirm').checked){ alert('Tick the confirm box.'); return; }
+  if(!confirm('Write '+src+' → '+part+'? This is verified and logged.')) return;
+  try { const d = await j('/api/restore',{method:'POST',headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({part, src, confirmed:true})}); show('restore-out', d); }
+  catch(e){ show('restore-out','ERR '+e.message); }
+};
+$('b-audit').onclick = async () => { try { const d = await j('/api/audit?n=200');
+    show('audit-out', d.entries.map(e=>e.ts+' '+e.event+' '+Object.entries(e).filter(([k])=>!['ts','event'].includes(k)).map(([k,v])=>k+'='+v).join(' ')).join('\n')||'—'); }
+  catch(e){ show('audit-out','ERR '+e.message);} };
+</script>
+</body>
+</html>
